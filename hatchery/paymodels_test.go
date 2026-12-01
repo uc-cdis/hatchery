@@ -154,8 +154,6 @@ func Test_GetCurrentPayModel(t *testing.T) {
 			mockDefaultPaymodel:       defaultPayModelForTest,
 		},
 		{
-			// A terminate resets current_pay_model on the user's only row. With
-			// the flag on, that row is still returned so the user can launch.
 			name: "AutoSelectSingle_SingleActiveNotCurrent",
 			want: &PayModel{
 				Id:              "#1",
@@ -176,8 +174,6 @@ func Test_GetCurrentPayModel(t *testing.T) {
 			mockDefaultPaymodel: defaultPayModelForTest,
 		},
 		{
-			// With more than one option the user genuinely has a choice to make,
-			// so the flag must not pick one for them.
 			name:                      "AutoSelectSingle_MultipleActiveNotCurrent",
 			want:                      nil,
 			mockConfig:                configWithAutoSelectSinglePayModel,
@@ -199,7 +195,6 @@ func Test_GetCurrentPayModel(t *testing.T) {
 			mockDefaultPaymodel: defaultPayModelForTest,
 		},
 		{
-			// Same single-row shape as above but flag off: unchanged behaviour.
 			name:                      "AutoSelectSingleDisabled_SingleActiveNotCurrent",
 			want:                      nil,
 			mockConfig:                configWithDbTable,

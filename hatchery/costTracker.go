@@ -186,7 +186,7 @@ func (pt *PodTracker) onPodAdd(obj interface{}) {
 		return
 	}
 	pt.handlePodCreated(pod, "watch")
-	// A pod that already finished (e.g. hatchery restarted) is billed now.
+	// Bill pods that are already finished when first seen.
 	if isPodFinished(pod) {
 		pt.handlePodFinished(pod, "watch")
 	}
@@ -201,7 +201,7 @@ func (pt *PodTracker) onPodUpdate(_, newObj interface{}) {
 func (pt *PodTracker) onPodDelete(obj interface{}) {
 	source := "watch"
 	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		// The delete happened while the watch was down: we get the last known state.
+		// Tombstones carry the last known state of a pod deleted while the watch was down.
 		obj = tombstone.Obj
 		source = "tombstone"
 	}
@@ -210,8 +210,7 @@ func (pt *PodTracker) onPodDelete(obj interface{}) {
 	}
 }
 
-// isPodFinished reports whether the pod reached a terminal phase. With native
-// sidecars this happens when the workspace container exits (e.g. idle timeout).
+// isPodFinished reports whether the pod is in a terminal phase.
 func isPodFinished(pod *v1.Pod) bool {
 	return pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed
 }
@@ -337,8 +336,7 @@ func (pt *PodTracker) calculatePodPrice(pod *v1.Pod, runtime time.Duration) *Pod
 // Handle pod deletion
 func (pt *PodTracker) handlePodDeleted(pod *v1.Pod, source string) {
 	if isPodFinished(pod) {
-		// Billed up to when it finished, not when it was deleted. No-op if the
-		// finish was already billed.
+		// Bill up to when the pod finished, not when it was deleted.
 		pt.handlePodFinished(pod, source)
 	} else {
 		end := time.Now()
@@ -355,8 +353,7 @@ func (pt *PodTracker) handlePodDeleted(pod *v1.Pod, source string) {
 }
 
 // handlePodFinished bills a pod that reached Succeeded/Failed, up to the time
-// its last container exited. A finished pod can stay around until its node is
-// removed or the user relaunches, and that time must not be billed.
+// its last container exited.
 func (pt *PodTracker) handlePodFinished(pod *v1.Pod, source string) {
 	end := podFinishedAt(pod)
 	if end.IsZero() {
@@ -365,9 +362,9 @@ func (pt *PodTracker) handlePodFinished(pod *v1.Pod, source string) {
 	pt.chargePod(pod, end, "🏁 Pod finished", source)
 }
 
-// chargePod bills a pod once, for the time from its launch until end. The
-// DynamoDB event key is derived from the pod UID only, so the charge is
-// idempotent across replicas, hatchery restarts and finish-then-delete.
+// chargePod bills a pod for the time from its launch until end. The DynamoDB
+// event key is derived from the pod UID, so repeated calls for the same pod are
+// idempotent.
 func (pt *PodTracker) chargePod(pod *v1.Pod, end time.Time, what string, source string) {
 	key := pt.getPodKey(pod)
 

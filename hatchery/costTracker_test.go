@@ -390,10 +390,10 @@ func TestPodTracker_ChargesOnceWhenPodFinishes(t *testing.T) {
 	pod.CreationTimestamp = metav1.NewTime(launched)
 	pt.handlePodCreated(pod, "test")
 
-	// Idle timeout: the pod finishes after 1h, then sits around before deletion.
+	// The pod finishes after 1h and is deleted later.
 	done := finishedPod(pod, v1.PodSucceeded, launched.Add(time.Hour))
 	pt.handlePodModified(done, "test")
-	pt.handlePodModified(done, "test") // repeated updates of a finished pod
+	pt.handlePodModified(done, "test")
 	deleted := done.DeepCopy()
 	deleted.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 	pt.handlePodDeleted(deleted, "test")
@@ -439,8 +439,7 @@ func TestPodTracker_TombstoneDeleteIsCharged(t *testing.T) {
 	pod.CreationTimestamp = metav1.NewTime(launched)
 	pt.onPodAdd(pod)
 
-	// The pod finished and was deleted while the watch was down: the informer
-	// only delivers a tombstone with the last state it saw.
+	// A finished pod deleted while the watch was down arrives as a tombstone.
 	pt.onPodDelete(cache.DeletedFinalStateUnknown{
 		Key: "jupyter-pods/hatchery-user",
 		Obj: finishedPod(pod, v1.PodSucceeded, launched.Add(time.Hour)),
@@ -500,7 +499,7 @@ func TestPodTracker_InformerRecoversFromExpiredWatch(t *testing.T) {
 		return false, nil, nil
 	})
 
-	// The first watch fails with 410 Gone, as when the resource version expired.
+	// The first watch fails with 410 Gone.
 	var expired atomic.Bool
 	client.PrependWatchReactor("pods", func(k8stesting.Action) (bool, watch.Interface, error) {
 		if expired.Swap(true) {

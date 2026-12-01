@@ -48,14 +48,12 @@ const (
 	// the host and wedges the pod in Terminating.
 	squashFSTerminationGracePeriod = 60
 
-	// The mounter's startup probe holds back the workspace container until /apps
-	// is mounted. Copying the image into the local cache can take a while for a
-	// large library, so the probe allows up to 30 minutes before giving up.
+	// The squashfs mounter's startup probe allows up to 30 minutes for /apps to
+	// be mounted.
 	squashFSStartupProbePeriodSeconds    = 2
 	squashFSStartupProbeFailureThreshold = 900
 
-	// finishedPodDeleteTimeout bounds how long a relaunch waits for the user's
-	// finished pod to be removed before giving up.
+	// finishedPodDeleteTimeout bounds how long removeFinishedPod waits for deletion.
 	finishedPodDeleteTimeout = 60 * time.Second
 )
 
@@ -376,11 +374,9 @@ func deleteMountedAPIKey(ctx context.Context, pod *k8sv1.Pod, userName string, a
 	}
 }
 
-// removeFinishedPod clears the way for a relaunch when the user's previous pod
-// has already finished. Once the workspace container exits (for example on its
-// idle timeout) the pod ends as Succeeded or Failed, which frees its resources
-// but keeps the object, and its name would otherwise block the new pod. A pod
-// that is still running is left alone so the conflict surfaces as before.
+// removeFinishedPod deletes the user's pod if it is in a Succeeded or Failed
+// phase, and waits until it is gone so its name can be reused. Pods in any other
+// phase are left untouched.
 func removeFinishedPod(ctx context.Context, podClient corev1.CoreV1Interface, podName string, userName string, accessToken string) error {
 	pods := podClient.Pods(Config.Config.UserNamespace)
 	existing, err := pods.Get(ctx, podName, metav1.GetOptions{})
@@ -400,8 +396,6 @@ func removeFinishedPod(ctx context.Context, podClient corev1.CoreV1Interface, po
 		return fmt.Errorf("failed to delete finished pod %s: %w", podName, err)
 	}
 
-	// The containers have already exited, so this only waits on kubelet tearing
-	// down the volumes. The same name cannot be reused until the object is gone.
 	err = wait.PollUntilContextTimeout(ctx, time.Second, finishedPodDeleteTimeout, true, func(ctx context.Context) (bool, error) {
 		_, err := pods.Get(ctx, podName, metav1.GetOptions{})
 		if k8serrors.IsNotFound(err) {
@@ -856,11 +850,8 @@ func buildPod(hatchConfig *FullHatcheryConfig, hatchApp *Container, userName str
 	}
 
 	if len(fuseSidecar.Command) > 0 {
-		// The sidecar image runs bash as PID 1, which ignores SIGTERM, so once the
-		// workspace exits the pod would sit in Running until the grace period runs
-		// out and the sidecar is SIGKILLed. Exiting on SIGTERM lets the pod finish
-		// as soon as the workspace does. The preStop hook still runs before the
-		// signal, so the sidecar's own cleanup is unaffected.
+		// Run the command under a shell that exits on SIGTERM, since bash as
+		// PID 1 ignores it.
 		fuseSidecar.Args = append(append([]string{}, fuseSidecar.Command...), fuseSidecar.Args...)
 		fuseSidecar.Command = []string{"/bin/sh", "-c", `"$@" & child=$!; trap 'kill -TERM $child 2>/dev/null; exit 0' TERM INT; wait $child`, "fuse-sidecar"}
 	}
@@ -1134,12 +1125,7 @@ func applySquashFSMounter(ctx context.Context, podClient corev1.CoreV1Interface,
 		// The mount propagates to the host, and kubelet cannot reclaim the emptyDir
 		// underneath it while a filesystem is still mounted, which leaves the pod
 		// stuck in Terminating.
-		//
-		// As a native sidecar this only runs once the workspace container has
-		// exited, so the plain umount normally succeeds; the lazy unmount is a
-		// fallback in case something else still holds /apps. A failing preStop
-		// hook kills the container, so this must not report an error when there
-		// is simply nothing mounted.
+		// Falls back to a lazy unmount if /apps is busy, and always succeeds.
 		Lifecycle: &k8sv1.Lifecycle{
 			PreStop: &k8sv1.LifecycleHandler{
 				Exec: &k8sv1.ExecAction{
@@ -1148,8 +1134,7 @@ func applySquashFSMounter(ctx context.Context, podClient corev1.CoreV1Interface,
 			},
 		},
 	}
-	// Kubelet holds back the main containers until a native sidecar's startup
-	// probe passes, so the workspace only starts once /apps is mounted.
+	// Main containers start only after this probe sees /apps mounted.
 	sidecar.StartupProbe = &k8sv1.Probe{
 		ProbeHandler: k8sv1.ProbeHandler{
 			Exec: &k8sv1.ExecAction{
@@ -1178,9 +1163,6 @@ func applySquashFSMounter(ctx context.Context, podClient corev1.CoreV1Interface,
 			container.VolumeMounts = append(container.VolumeMounts,
 				k8sv1.VolumeMount{Name: "apps-mount", MountPath: "/apps", MountPropagation: &propHostToContainer},
 			)
-
-			// No wait-for-mount wrapper or drain hook is needed: the native sidecar
-			// starts before this container and stops after it.
 			break
 		}
 	}
