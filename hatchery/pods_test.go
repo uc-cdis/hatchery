@@ -36,7 +36,7 @@ func TestBuildPodFromJSON(t *testing.T) {
 	}
 
 	numContainers := len(pod.Spec.Containers)
-	if numContainers != len(app.Friends)+1 { // +1 b/c main; the sidecar is an init container
+	if numContainers != len(app.Friends)+1 { // +1 for the main container
 		t.Errorf("unexpected number of containers in pod, desired value is %v but got %v", len(app.Friends)+1, numContainers)
 	}
 	assertNativeSidecar(t, pod, "fuse-container")
@@ -80,7 +80,7 @@ func TestBuildPodFromDockstore(t *testing.T) {
 	}
 
 	numContainers := len(pod.Spec.Containers)
-	if numContainers != len(app.Friends) { // the sidecar is an init container
+	if numContainers != len(app.Friends) {
 		t.Errorf("unexpected number of containers in pod, desired value is %v but got %v", len(app.Friends), numContainers)
 	}
 	assertNativeSidecar(t, pod, "fuse-container")
@@ -118,7 +118,6 @@ func findContainer(containers []k8sv1.Container, name string) *k8sv1.Container {
 }
 
 func TestApplySquashFSMounter(t *testing.T) {
-	// Swap in a fresh config: other tests leave the global in assorted states.
 	defer func(orig *FullHatcheryConfig) { Config = orig }(Config)
 	Config = &FullHatcheryConfig{Logger: log.New(io.Discard, "", log.LstdFlags)}
 
@@ -147,8 +146,6 @@ func TestApplySquashFSMounter(t *testing.T) {
 			t.Errorf("expected the startup probe to check for a squashfs mount, got %q", probe)
 		}
 
-		// The workspace keeps its own command and gets no drain hook: kubelet
-		// already orders it after the mounter on start and before it on stop.
 		ws := findContainer(pod.Spec.Containers, "hatchery-container")
 		if strings.Join(ws.Command, " ") != "/jupyterlab-start.sh" || strings.Join(ws.Args, " ") != "--port=8888" {
 			t.Errorf("expected the workspace command to be left alone, got %v %v", ws.Command, ws.Args)
