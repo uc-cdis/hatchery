@@ -184,10 +184,7 @@ type HatcheryConfig struct {
 	PayModelsDynamodbTable string     `json:"pay-models-dynamodb-table"`
 	PayModelsDynamodbArn   string     `json:"pay-models-dynamodb-arn"`
 	// AutoSelectSinglePayModel treats a user's only active pay model as their
-	// current one, even when current_pay_model is false in DynamoDB. Terminating
-	// a workspace clears that flag for every row (see resetCurrentPaymodel), so on
-	// commons where users never pick a pay model explicitly this otherwise leaves
-	// them unable to launch until someone flips the flag by hand.
+	// current one, even when current_pay_model is false in DynamoDB.
 	AutoSelectSinglePayModel bool                  `json:"auto-select-single-paymodel"`
 	LicenseUserMapsTable     string                `json:"license-user-maps-dynamodb-table"`
 	LicenseUserMapsGSI       string                `json:"license-user-maps-global-secondary-index"`
