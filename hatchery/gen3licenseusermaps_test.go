@@ -41,30 +41,30 @@ func Test_GetActiveGen3LicenseUserMaps(t *testing.T) {
 
 	firstMockItems := []map[string]types.AttributeValue{
 		{
-			"ItemId":      &types.AttributeValueMemberS{Value: "1234-abcd"},
-			"Environment": &types.AttributeValueMemberS{Value: targetEnvironment},
-			"IsActive":    &types.AttributeValueMemberS{Value: "True"},
-			"LicenseId":   &types.AttributeValueMemberN{Value: "1"},
+			"itemId":      &types.AttributeValueMemberS{Value: "1234-abcd"},
+			"environment": &types.AttributeValueMemberS{Value: targetEnvironment},
+			"isActive":    &types.AttributeValueMemberS{Value: "True"},
+			"licenseId":   &types.AttributeValueMemberN{Value: "1"},
 		},
 		{
-			"ItemId":      &types.AttributeValueMemberS{Value: "1234-efgh"},
-			"Environment": &types.AttributeValueMemberS{Value: targetEnvironment},
-			"IsActive":    &types.AttributeValueMemberS{Value: "True"},
-			"LicenseId":   &types.AttributeValueMemberN{Value: "2"},
+			"itemId":      &types.AttributeValueMemberS{Value: "1234-efgh"},
+			"environment": &types.AttributeValueMemberS{Value: targetEnvironment},
+			"isActive":    &types.AttributeValueMemberS{Value: "True"},
+			"licenseId":   &types.AttributeValueMemberN{Value: "2"},
 		},
 	}
 	secondMockItems := []map[string]types.AttributeValue{
 		{
-			"ItemId":      &types.AttributeValueMemberS{Value: "5678-abcd"},
-			"Environment": &types.AttributeValueMemberS{Value: targetEnvironment},
-			"IsActive":    &types.AttributeValueMemberS{Value: "True"},
-			"LicenseId":   &types.AttributeValueMemberN{Value: "3"},
+			"itemId":      &types.AttributeValueMemberS{Value: "5678-abcd"},
+			"environment": &types.AttributeValueMemberS{Value: targetEnvironment},
+			"isActive":    &types.AttributeValueMemberS{Value: "True"},
+			"licenseId":   &types.AttributeValueMemberN{Value: "3"},
 		},
 		{
-			"ItemId":      &types.AttributeValueMemberS{Value: "5678-efgh"},
-			"Environment": &types.AttributeValueMemberS{Value: targetEnvironment},
-			"IsActive":    &types.AttributeValueMemberS{Value: "True"},
-			"LicenseId":   &types.AttributeValueMemberN{Value: "4"},
+			"itemId":      &types.AttributeValueMemberS{Value: "5678-efgh"},
+			"environment": &types.AttributeValueMemberS{Value: targetEnvironment},
+			"isActive":    &types.AttributeValueMemberS{Value: "True"},
+			"licenseId":   &types.AttributeValueMemberN{Value: "4"},
 		},
 	}
 
@@ -142,7 +142,7 @@ func Test_GetActiveGen3LicenseUserMaps(t *testing.T) {
 				first: dynamodb.QueryOutput{
 					Items: firstMockItems,
 					LastEvaluatedKey: map[string]types.AttributeValue{
-						"ItemId": &types.AttributeValueMemberS{Value: "1234-efgh"},
+						"itemId": &types.AttributeValueMemberS{Value: "1234-efgh"},
 					},
 				},
 				second: dynamodb.QueryOutput{
@@ -226,7 +226,7 @@ func Test_GetActiveGen3LicenseUserMaps(t *testing.T) {
 func (m *DynamodbMockClient) PutItem(_ context.Context, input *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
 	return &dynamodb.PutItemOutput{
 		Attributes: map[string]types.AttributeValue{
-			"IsActive": &types.AttributeValueMemberS{Value: "True"},
+			"isActive": &types.AttributeValueMemberS{Value: "True"},
 		},
 	}, nil
 }

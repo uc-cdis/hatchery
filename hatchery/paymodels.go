@@ -66,9 +66,7 @@ var payModelsFromDatabase = func(userName string, current bool) (payModels *[]Pa
 
 	// Populate list of all available paymodels
 	var payModelMap []PayModel
-	err = attributevalue.UnmarshalListOfMapsWithOptions(res.Items, &payModelMap, func(o *attributevalue.DecoderOptions) {
-		o.TagKey = "json"
-	})
+	err = attributevalue.UnmarshalListOfMapsWithOptions(res.Items, &payModelMap, decodeUsingJSONTags)
 	if err != nil {
 		Config.Logger.Printf("Got error unmarshalling paymodels: %s", err)
 		return nil, err

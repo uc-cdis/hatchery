@@ -12,8 +12,6 @@ type CREDS struct {
 	creds *aws.CredentialsCache
 }
 
-// TODO all reference to this function will need to be updated
-// Currently esc.go is updated
 func NewSVC(cfg aws.Config, roleArn string) CREDS {
 	stsClient := sts.NewFromConfig(cfg)
 

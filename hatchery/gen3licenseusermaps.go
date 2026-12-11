@@ -150,7 +150,7 @@ var getActiveGen3LicenseUserMaps = func(dbconfig *DbConfig, container Container)
 
 	// Populate list of all active gen3 license user maps
 	var gen3LicenseUsers []Gen3LicenseUserMap
-	err = attributevalue.UnmarshalListOfMaps(licenseUserMapItems, &gen3LicenseUsers)
+	err = attributevalue.UnmarshalListOfMapsWithOptions(licenseUserMapItems, &gen3LicenseUsers, decodeUsingJSONTags)
 	if err != nil {
 		Config.Logger.Printf("Error in unmarshalling active gen3 license user maps: %s", err)
 		return emptyList, err
@@ -194,7 +194,7 @@ var getLicenseUserMapsForUser = func(dbconfig *DbConfig, userId string) (gen3Lic
 
 	// Populate list of gen3 license user maps for user
 	var gen3LicenseUsers []Gen3LicenseUserMap
-	err = attributevalue.UnmarshalListOfMaps(licenseUserMapItems, &gen3LicenseUsers)
+	err = attributevalue.UnmarshalListOfMapsWithOptions(licenseUserMapItems, &gen3LicenseUsers, decodeUsingJSONTags)
 	if err != nil {
 		Config.Logger.Printf("Error in unmarshalling gen3 license user maps for user: %s", err)
 		return emptyList, err
@@ -248,9 +248,7 @@ var createGen3LicenseUserMap = func(dbconfig *DbConfig, userId string, licenseId
 	newItem.LastUsedTimestamp = currentUnixTime
 
 	// marshall Gen3LicenseUserMap into dynamodb item
-	item, err := attributevalue.MarshalMapWithOptions(newItem, func(o *attributevalue.EncoderOptions) {
-		o.TagKey = "json"
-	})
+	item, err := attributevalue.MarshalMapWithOptions(newItem, encodeUsingJSONTags)
 	if err != nil {
 		Config.Logger.Printf("Error: could not marshal new item: %s", err)
 		return newItem, err
@@ -302,7 +300,7 @@ var setGen3LicenseUserInactive = func(dbconfig *DbConfig, itemId string) (Gen3Li
 	}
 
 	var updatedItem Gen3LicenseUserMap
-	err = attributevalue.UnmarshalMap(res.Attributes, &updatedItem)
+	err = attributevalue.UnmarshalMapWithOptions(res.Attributes, &updatedItem, decodeUsingJSONTags)
 	if err != nil {
 		Config.Logger.Printf("Error: could not unmarshal updated item: %s", err)
 		return Gen3LicenseUserMap{}, err

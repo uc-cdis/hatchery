@@ -99,10 +99,6 @@ func (sess *CREDS) launchEcsCluster(userName string) (*ecstypes.Cluster, error) 
 
 		result, err := svc.CreateCluster(ctx, input)
 		if err != nil {
-			var apiErr smithy.APIError
-			if errors.As(err, &apiErr) {
-				return nil, apiErr
-			}
 			return nil, err
 		}
 

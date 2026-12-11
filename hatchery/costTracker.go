@@ -515,9 +515,7 @@ func (pt *PodTracker) createDefaultTrialPayPayModel(userName string, podPaymodel
 	defaultPayModel.Ecs = false
 	defaultPayModel.TotalUsage = 0.0
 
-	item, err := attributevalue.MarshalMapWithOptions(defaultPayModel, func(o *attributevalue.EncoderOptions) {
-		o.TagKey = "json"
-	})
+	item, err := attributevalue.MarshalMapWithOptions(defaultPayModel, encodeUsingJSONTags)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal pay model: %v", err)
 	}

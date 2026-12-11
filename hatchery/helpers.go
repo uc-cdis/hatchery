@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/imagebuilder"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 )
 
 type APIKeyStruct struct {
@@ -302,3 +303,6 @@ func getLatestImageBuilderAmi(imageBuilderReaderRoleArn string, imagePipelineArn
 	Config.Logger.Printf("Using latest '%s' AMI '%s', created on %s", imagePipelineArn, *ami, latestTimeStamp)
 	return *ami, nil
 }
+
+func decodeUsingJSONTags(o *attributevalue.DecoderOptions) { o.TagKey = "json" }
+func encodeUsingJSONTags(o *attributevalue.EncoderOptions) { o.TagKey = "json" }

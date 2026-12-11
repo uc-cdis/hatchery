@@ -223,6 +223,9 @@ func createOrUpdatePolicy(iamSvc *iam.Client, policyName string, pathPrefix *str
 				Config.Logger.Printf("Error updating policy '%s': %v", policyName, err)
 				return "", err
 			}
+		} else {
+			Config.Logger.Printf("Error creating policy '%s': %v", policyName, err)
+			return "", err
 		}
 	} else {
 		Config.Logger.Printf("Created policy '%s'", policyName)
