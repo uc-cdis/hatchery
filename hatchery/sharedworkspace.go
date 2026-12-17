@@ -26,6 +26,27 @@ import (
 
 const sharedWorkspaceLabelKey = "hatchery-shared-user"
 
+// sharedWorkspaceLabelValue returns the value of the sharedWorkspaceLabelKey
+// label for a user.
+//
+// escapism() rewrites every character outside [a-z0-9] as "-<hex>", so a name
+// that starts with an uppercase letter (or any other escaped character) yields a
+// string starting with "-". That is fine inside a resource name, but a label
+// value must start with an alphanumeric, so the API server rejects it. The
+// escaped form always ends with an alphanumeric, so only the start needs fixing.
+//
+// The prefix ends in "_", a character escapism never emits, so a prefixed value
+// can never equal the escaped form of some other user's name. Values that were
+// already valid are returned unchanged so labels on existing PVs and PVCs still
+// match.
+func sharedWorkspaceLabelValue(userName string) string {
+	escaped := escapism(userName)
+	if strings.HasPrefix(escaped, "-") {
+		return "u_" + escaped
+	}
+	return escaped
+}
+
 // workspaceSAName returns the per-user Kubernetes ServiceAccount name used for
 // IRSA by both the shared-workspace and squashfs software-library features.
 //
@@ -445,7 +466,7 @@ func deduplicatePrefixes(prefixes []SharedWorkspacePrefix) []SharedWorkspacePref
 // a user that were created in a prior launch. Failures are logged but not returned,
 // so stale resources do not block a new launch.
 func cleanupUserSharedWorkspaces(ctx context.Context, podClient corev1.CoreV1Interface, userName, namespace string) error {
-	labelSelector := fmt.Sprintf("%s=%s", sharedWorkspaceLabelKey, escapism(userName))
+	labelSelector := fmt.Sprintf("%s=%s", sharedWorkspaceLabelKey, sharedWorkspaceLabelValue(userName))
 	pvcs, err := podClient.PersistentVolumeClaims(namespace).List(ctx, metav1.ListOptions{LabelSelector: labelSelector})
 	if err != nil {
 		return fmt.Errorf("failed to list shared PVCs for user %s: %w", userName, err)
@@ -479,7 +500,7 @@ func createSharedWorkspacePVAndPVC(ctx context.Context, podClient corev1.CoreV1I
 		PVName:       sharedPVName(userName, prefix.Name),
 		PVCName:      sharedPVCName(userName, prefix.Name),
 		Namespace:    namespace,
-		Labels:       map[string]string{sharedWorkspaceLabelKey: escapism(userName)},
+		Labels:       map[string]string{sharedWorkspaceLabelKey: sharedWorkspaceLabelValue(userName)},
 		BucketName:   prefix.BucketName,
 		MountOptions: mountOptions,
 		AccessMode:   accessMode,
