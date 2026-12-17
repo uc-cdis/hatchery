@@ -12,6 +12,7 @@ import (
 	k8sv1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -453,4 +454,94 @@ func TestResolveOIDCProviderARN(t *testing.T) {
 			t.Errorf("expected an empty ARN, got %q", got)
 		}
 	})
+}
+
+func TestSharedWorkspaceLabelValue(t *testing.T) {
+	testCases := []struct {
+		name     string
+		userName string
+		want     string
+	}{
+		// Already valid: unchanged, so labels on existing PVs/PVCs keep matching.
+		{name: "lowercaseEmail", userName: "testuser@example.com", want: "testuser-40example-2ecom"},
+		{name: "digitFirst", userName: "0000-0000-0000-0001", want: "0000-2d0000-2d0000-2d0001"},
+		{name: "empty", userName: "", want: ""},
+		// An uppercase first letter escapes to a leading "-", which is not a valid label value.
+		{name: "uppercaseFirst", userName: "Testuser@example.com", want: "u_-54estuser-40example-2ecom"},
+		{name: "punctuationFirst", userName: ".testuser@example.com", want: "u_-2etestuser-40example-2ecom"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := sharedWorkspaceLabelValue(tc.userName)
+			if got != tc.want {
+				t.Errorf("sharedWorkspaceLabelValue(%q) = %q, want %q", tc.userName, got, tc.want)
+			}
+			if errs := k8svalidation.IsValidLabelValue(got); len(errs) != 0 {
+				t.Errorf("%q is not a valid label value: %v", got, errs)
+			}
+		})
+	}
+
+	t.Run("prefixedValueNeverCollidesWithAnotherUser", func(t *testing.T) {
+		// "u" + escapism("Testuser...") would equal escapism("uTestuser...") without
+		// the "_" separator, and one user's cleanup would then delete the other's PVCs.
+		a := sharedWorkspaceLabelValue("Testuser@example.com")
+		b := sharedWorkspaceLabelValue("uTestuser@example.com")
+		if a == b {
+			t.Errorf("distinct users share the label value %q", a)
+		}
+	})
+}
+
+// TestSharedWorkspaceLabelsAcceptedByAPIServer creates and cleans up shared
+// workspace volumes for a user whose escaped name starts with "-". The fake
+// clientset does not validate labels, so a reactor applies the API server's
+// label-value rule on create; its List already rejects invalid selectors.
+func TestSharedWorkspaceLabelsAcceptedByAPIServer(t *testing.T) {
+	defer SetupAndTeardownTest()()
+	const ns = "jupyter-pods"
+	ctx := context.Background()
+
+	clientset := fake.NewSimpleClientset()
+	validateLabels := func(action k8stesting.Action) (bool, runtime.Object, error) {
+		obj := action.(k8stesting.CreateAction).GetObject()
+		meta, ok := obj.(metav1.Object)
+		if !ok {
+			return false, nil, nil
+		}
+		for k, v := range meta.GetLabels() {
+			if errs := k8svalidation.IsValidLabelValue(v); len(errs) != 0 {
+				return true, nil, fmt.Errorf("invalid label %s=%q: %v", k, v, errs)
+			}
+		}
+		return false, nil, nil
+	}
+	clientset.PrependReactor("create", "persistentvolumes", validateLabels)
+	clientset.PrependReactor("create", "persistentvolumeclaims", validateLabels)
+
+	prefix := SharedWorkspacePrefix{Name: "group-Project-A", BucketName: "test-bucket", Prefix: "Project-A/", Permissions: []string{"read"}}
+	for _, user := range []string{"Testuser@example.com", "testuser@example.com"} {
+		if err := createSharedWorkspacePVAndPVC(ctx, clientset.CoreV1(), user, ns, prefix); err != nil {
+			t.Fatalf("creating shared workspace volumes for %q: %v", user, err)
+		}
+	}
+
+	if err := cleanupUserSharedWorkspaces(ctx, clientset.CoreV1(), "Testuser@example.com", ns); err != nil {
+		t.Fatalf("cleanup failed: %v", err)
+	}
+
+	pvcs, err := clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatalf("listing PVCs: %v", err)
+	}
+	if len(pvcs.Items) != 1 || pvcs.Items[0].Name != sharedPVCName("testuser@example.com", prefix.Name) {
+		t.Errorf("cleanup should remove only the capitalized user's PVC, left: %v", pvcs.Items)
+	}
+	pvs, err := clientset.CoreV1().PersistentVolumes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatalf("listing PVs: %v", err)
+	}
+	if len(pvs.Items) != 1 || pvs.Items[0].Name != sharedPVName("testuser@example.com", prefix.Name) {
+		t.Errorf("cleanup should remove only the capitalized user's PV, left: %v", pvs.Items)
+	}
 }
