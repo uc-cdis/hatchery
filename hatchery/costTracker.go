@@ -19,7 +19,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -52,7 +52,7 @@ type PodTracker struct {
 
 	// In-memory state with thread safety
 	podLifecycles map[string]*PodLifecycle // key: namespace/podname
-	charged       map[types.UID]bool       // pods this replica has already billed
+	charged       map[k8stypes.UID]bool    // pods this replica has already billed
 	mu            sync.RWMutex
 
 	// chargeFn records a pod's cost; defaults to updatePayModelCost (overridden in tests)
@@ -119,7 +119,7 @@ func newPodTracker(client kubernetes.Interface, namespace string) *PodTracker {
 		k8sClient:     client,
 		namespace:     namespace,
 		podLifecycles: make(map[string]*PodLifecycle),
-		charged:       make(map[types.UID]bool),
+		charged:       make(map[k8stypes.UID]bool),
 		stopCh:        make(chan struct{}),
 		doneCh:        make(chan struct{}),
 	}
@@ -394,7 +394,7 @@ func (pt *PodTracker) chargePod(pod *v1.Pod, end time.Time, what string, source 
 
 	pt.mu.Lock()
 	if pt.charged == nil {
-		pt.charged = make(map[types.UID]bool)
+		pt.charged = make(map[k8stypes.UID]bool)
 	}
 	if pt.charged[pod.UID] {
 		pt.mu.Unlock()
