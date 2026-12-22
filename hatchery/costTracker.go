@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
@@ -145,6 +146,28 @@ func (pt *PodTracker) Stop() {
 	<-pt.doneCh
 }
 
+// trackerIgnoredPodSelector excludes pods that share the workspace namespace but
+// are not hatchery workspaces. The jupyter-enterprise-gateway pod (and any
+// kernel pods it launches there) are not built by buildPod, so they carry no
+// gen3username / bmh_workspace_id annotations and can never be billed. The
+// selector is applied on the API server, so these pods never reach the
+// informer cache or any handler. "!=" also selects pods with no "app" label,
+// and every hatchery workspace pod carries app=<pod name> (see buildPod).
+const trackerIgnoredPodSelector = "app!=enterprise-gateway"
+
+// newPodInformerFactory builds the informer factory for the tracker: the pods
+// in namespace, minus those matching trackerIgnoredPodSelector.
+func newPodInformerFactory(client kubernetes.Interface, namespace string) informers.SharedInformerFactory {
+	return informers.NewSharedInformerFactoryWithOptions(
+		client,
+		0,
+		informers.WithNamespace(namespace),
+		informers.WithTweakListOptions(func(opts *metav1.ListOptions) {
+			opts.LabelSelector = trackerIgnoredPodSelector
+		}),
+	)
+}
+
 // startPodWatcher runs a pod informer for the namespace until the tracker is
 // stopped. The informer lists and then watches pods, and re-lists on its own
 // when the watch expires (410 Gone), so no events are lost for long.
@@ -160,7 +183,7 @@ func (pt *PodTracker) startPodWatcher(ctx context.Context) {
 		close(stop)
 	}()
 
-	factory := informers.NewSharedInformerFactoryWithOptions(pt.k8sClient, 0, informers.WithNamespace(pt.namespace))
+	factory := newPodInformerFactory(pt.k8sClient, pt.namespace)
 	podInformer := factory.Core().V1().Pods().Informer()
 	if _, err := podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    pt.onPodAdd,

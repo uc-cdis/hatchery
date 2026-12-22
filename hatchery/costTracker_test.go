@@ -14,6 +14,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
@@ -528,4 +529,80 @@ func TestPodTracker_InformerRecoversFromExpiredWatch(t *testing.T) {
 		return tracked
 	}, 15*time.Second, 50*time.Millisecond, "tracking resumes after the 410")
 	assert.GreaterOrEqual(t, lists.Load(), int32(2), "the informer re-listed pods after the 410")
+}
+
+// The jupyter-enterprise-gateway pod, and the kernel pods it launches, live in
+// the workspace namespace but are not built by hatchery, so the tracker must
+// not see them. Hatchery workspace pods carry app=<pod name> (buildPod).
+func TestTrackerIgnoredPodSelector(t *testing.T) {
+	selector, err := labels.Parse(trackerIgnoredPodSelector)
+	assert.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		podLabels labels.Set
+		tracked   bool
+	}{
+		// Labels as seen on the deployed gateway pods (kubectl get pods --show-labels):
+		// only app=enterprise-gateway, no component label.
+		"enterprise gateway pod": {labels.Set{"app": "enterprise-gateway", "pod-template-hash": "abc123", "topology.kubernetes.io/zone": "us-east-1a"}, false},
+		// Kernel pods, per the Enterprise Gateway docs (not seen on a cluster yet).
+		"enterprise gateway kernel": {labels.Set{"app": "enterprise-gateway", "component": "kernel", "kernel_id": "abc"}, false},
+		"hatchery workspace pod":    {labels.Set{"app": userToResourceName("testuser@example.com", "pod")}, true},
+		"pod with no labels":        {nil, true},
+		"pod with no app label":     {labels.Set{"component": "kernel"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.tracked, selector.Matches(tc.podLabels))
+		})
+	}
+}
+
+// The selector is applied by the API server, so what matters is that the
+// informer sends it on both its LIST and its WATCH. (The fake clientset does
+// not filter watch events by label, so the requests are what is asserted.)
+func TestPodInformerRequestsCarryIgnoredPodSelector(t *testing.T) {
+	setupTestConfig()
+	client := fake.NewClientset()
+	factory := newPodInformerFactory(client, "jupyter-pods")
+	factory.Core().V1().Pods().Informer()
+
+	stop := make(chan struct{})
+	defer close(stop)
+	factory.Start(stop)
+	factory.WaitForCacheSync(stop)
+
+	gateway := labels.Set{"app": "enterprise-gateway", "pod-template-hash": "abc123"}
+	workspace := labels.Set{"app": userToResourceName("testuser@example.com", "pod")}
+
+	// requests returns the label restrictions of every pods LIST and WATCH seen so far.
+	requests := func() (lists, watches []labels.Selector) {
+		for _, action := range client.Actions() {
+			if action.GetResource().Resource != "pods" {
+				continue
+			}
+			assert.Equal(t, "jupyter-pods", action.GetNamespace(), "the informer stays in the workspace namespace")
+			switch a := action.(type) {
+			case k8stesting.ListAction:
+				lists = append(lists, a.GetListRestrictions().Labels)
+			case k8stesting.WatchAction:
+				watches = append(watches, a.GetWatchRestrictions().Labels)
+			}
+		}
+		return lists, watches
+	}
+
+	assert.Eventually(t, func() bool {
+		lists, watches := requests()
+		return len(lists) > 0 && len(watches) > 0
+	}, 10*time.Second, 50*time.Millisecond, "informer listed and watched pods")
+
+	lists, watches := requests()
+	for kind, selectors := range map[string][]labels.Selector{"list": lists, "watch": watches} {
+		for _, selector := range selectors {
+			if assert.NotNil(t, selector, "%s request has a label selector", kind) {
+				assert.False(t, selector.Matches(gateway), "%s request excludes the enterprise gateway", kind)
+				assert.True(t, selector.Matches(workspace), "%s request keeps hatchery workspace pods", kind)
+			}
+		}
+	}
 }
